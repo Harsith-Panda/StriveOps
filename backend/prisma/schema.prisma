@@ -1,0 +1,353 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Schema For Users (Initial states only name, email, googleId [optional] and avatarUrl [optional])
+model Users {
+  id        String  @id @default(uuid())
+  name      String
+  email     String  @unique
+  googleId  String? @unique
+  avatarUrl String?
+
+  memberships       AcademyMembership[]
+  messages          Message[]
+  bookings          Booking[]
+  sessionsLed       TrainingSession[]    @relation("CoachSessions")
+  sessionParts      SessionParticipant[]
+  createdAt         DateTime             @default(now())
+  academies         Academy[]
+  chatParticipants  ChatParticipant[]
+  trainingBatches   TrainingBatch[]
+  batchPlayers      BatchPlayer[]
+  attendanceRecords AttendanceRecord[]
+}
+
+// Schema For Academies
+model Academy {
+  id        String   @id @default(uuid())
+  name      String
+  sport     String
+  location  String
+  ownerId   String
+  createdAt DateTime @default(now())
+
+  owner           Users                @relation(fields: [ownerId], references: [id])
+  memberships     AcademyMembership[]
+  courts          Court[]
+  bulletins       BulletinPost[]
+  chatRooms       ChatRoom[]
+  sessions        TrainingSession[]
+  trainingBatches TrainingBatch[]
+
+  @@unique([name, location, sport])
+}
+
+// Schema for roles and memberships (Academy junction table)
+
+model AcademyMembership {
+  id            String       @id @default(uuid())
+  userId        String
+  academyId     String
+  role          AcademyRole
+  approved      Boolean      @default(false)
+  requestedRole AcademyRole?
+  requestedAt   DateTime     @default(now())
+
+  user    Users    @relation(fields: [userId], references: [id])
+  academy Academy @relation(fields: [academyId], references: [id])
+
+  @@unique([userId, academyId])
+}
+
+enum AcademyRole {
+  OWNER
+  COACH
+  PLAYER
+}
+
+// Courts Schema
+
+model Court {
+  id        String @id @default(uuid())
+  academyId String
+  name      String
+  sport     String
+
+  academy          Academy           @relation(fields: [academyId], references: [id])
+  bookings         Booking[]
+  blocks           CourtBlock[]
+  trainingSessions TrainingSession[]
+}
+
+// Court Blocks (Blocking Sessions)
+
+model CourtBlock {
+  id        String      @id @default(uuid())
+  courtId   String
+  startTime DateTime
+  endTime   DateTime
+  reason    BlockReason
+
+  court Court @relation(fields: [courtId], references: [id])
+}
+
+enum BlockReason {
+  TRAINING
+  MAINTENANCE
+  TOURNAMENT
+  RESERVED
+}
+
+// Schema for Court Bookings
+
+model Booking {
+  id            String        @id @default(uuid())
+  courtId       String
+  userId        String
+  startTime     DateTime
+  endTime       DateTime
+  status        BookingStatus
+  paymentStatus PaymentStatus
+  amount        Float?
+
+  court   Court    @relation(fields: [courtId], references: [id])
+  user    Users     @relation(fields: [userId], references: [id])
+  payment Payment?
+
+  @@index([courtId, startTime, endTime])
+}
+
+enum BookingStatus {
+  CONFIRMED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+}
+
+// Schema for Payments (Not completely structured yet, has to be planned later)
+
+model Payment {
+  id            String        @id @default(uuid())
+  bookingId     String        @unique
+  provider      String
+  transactionId String?
+  amount        Float
+  status        PaymentStatus
+  createdAt     DateTime      @default(now())
+
+  booking Booking @relation(fields: [bookingId], references: [id])
+}
+
+// Schema for Training Sessions (Just a schedule)
+
+model TrainingSession {
+  id          String        @id @default(uuid())
+  academyId   String
+  coachId     String
+  courtId     String?
+  title       String
+  description String?
+  startTime   DateTime
+  endTime     DateTime
+  maxPlayers  Int?
+  status      SessionStatus
+  createdAt   DateTime      @default(now())
+
+  academy Academy @relation(fields: [academyId], references: [id])
+  coach   Users    @relation("CoachSessions", fields: [coachId], references: [id])
+  court   Court?  @relation(fields: [courtId], references: [id])
+
+  participants      SessionParticipant[]
+  forms             SessionFormResponse[]
+  batchId           String?
+  batch             TrainingBatch?        @relation(fields: [batchId], references: [id])
+  attendanceRecords AttendanceRecord[]
+
+  @@index([academyId])
+  @@index([coachId])
+  @@index([startTime])
+}
+
+enum SessionStatus {
+  SCHEDULED
+  CANCELLED
+  COMPLETED
+}
+
+// Schema for Session Participants
+
+model SessionParticipant {
+  id         String              @id @default(uuid())
+  sessionId  String
+  playerId   String
+  status     ParticipationStatus
+  attendance AttendanceStatus?
+
+  session TrainingSession @relation(fields: [sessionId], references: [id])
+  player  Users            @relation(fields: [playerId], references: [id])
+
+  @@unique([sessionId, playerId])
+}
+
+enum ParticipationStatus {
+  INVITED
+  ACCEPTED
+  DECLINED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+}
+
+// Session form schema, is not the current format or schema
+
+model SessionFormResponse {
+  id          String   @id @default(uuid())
+  sessionId   String
+  playerId    String
+  formType    FormType
+  data        Json
+  submittedAt DateTime @default(now())
+
+  session TrainingSession @relation(fields: [sessionId], references: [id])
+}
+
+enum FormType {
+  PRE_WORKOUT
+  POST_WORKOUT
+}
+
+// Schema for Bullet-In Board
+
+model BulletinPost {
+  id        String    @id @default(uuid())
+  academyId String
+  authorId  String
+  title     String
+  content   String
+  mediaKey  String?
+  createdAt DateTime  @default(now())
+  expiresAt DateTime?
+
+  academy Academy @relation(fields: [academyId], references: [id])
+}
+
+// Schema for ChatRoom
+
+model ChatRoom {
+  id        String       @id @default(uuid())
+  academyId String
+  type      ChatRoomType
+  createdAt DateTime     @default(now())
+
+  academy      Academy           @relation(fields: [academyId], references: [id])
+  participants ChatParticipant[]
+  messages     Message[]
+}
+
+enum ChatRoomType {
+  ACADEMY_COMMON
+  COACH_PLAYER
+}
+
+model ChatParticipant {
+  id     String   @id @default(uuid())
+  roomId String
+  userId String
+  role   ChatRole
+
+  room ChatRoom @relation(fields: [roomId], references: [id])
+  user Users     @relation(fields: [userId], references: [id])
+
+  @@unique([roomId, userId])
+}
+
+enum ChatRole {
+  MEMBER
+  COACH
+}
+
+model Message {
+  id        String      @id @default(uuid())
+  roomId    String
+  senderId  String
+  content   String?
+  mediaUrl  String?
+  type      MessageType
+  createdAt DateTime    @default(now())
+
+  room   ChatRoom @relation(fields: [roomId], references: [id])
+  sender Users     @relation(fields: [senderId], references: [id])
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  FILE
+}
+
+// Schema for creating batches, to schedule batchwise session for Players
+
+model TrainingBatch {
+  id        String   @id @default(uuid())
+  academyId String
+  coachId   String
+  name      String
+  level     String?
+  capacity  Int?
+  createdAt DateTime @default(now())
+
+  academy Academy @relation(fields: [academyId], references: [id])
+  coach   Users    @relation(fields: [coachId], references: [id])
+
+  players  BatchPlayer[]
+  sessions TrainingSession[]
+}
+
+model BatchPlayer {
+  id       String            @id @default(uuid())
+  batchId  String
+  playerId String
+  status   BatchPlayerStatus @default(ACTIVE)
+
+  batch  TrainingBatch @relation(fields: [batchId], references: [id])
+  player Users          @relation(fields: [playerId], references: [id])
+
+  @@unique([batchId, playerId])
+}
+
+enum BatchPlayerStatus {
+  ACTIVE
+  LEFT
+}
+
+// Schema for retrieving analytics for coaches
+
+model AttendanceRecord {
+  id        String           @id @default(uuid())
+  sessionId String
+  playerId  String
+  status    AttendanceStatus
+  markedBy  String? // coachId
+  markedAt  DateTime         @default(now())
+
+  session TrainingSession @relation(fields: [sessionId], references: [id])
+  player  Users            @relation(fields: [playerId], references: [id])
+}
